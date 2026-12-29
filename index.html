@@ -53,7 +53,7 @@ async function request(action,args={}){
 }
 function accept(data){if(room?.code===data.room.code&&room.version>data.room.version)return;room=data.room;me=data.me;setCode(room.code);render();}
 async function action(type,args={}){
-  if(busy)return;busy=true;error('');render();
+  if(busy)return;unlockSound();fxClick();busy=true;error('');render();
   try{const data=await request(type,{code:room?.code,...args});if(type==='leave'){room=null;setCode('');}else accept(data);}
   catch(e){error(e instanceof TypeError?'Не удалось связаться с сервером. Проверьте интернет и URL веб-приложения.':e.message);}
   finally{busy=false;render();}
@@ -67,25 +67,114 @@ async function poll(){
 }
 setInterval(poll,1800);document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
 const soundButton=document.getElementById('sound');
-function updateSound(){soundButton.textContent=sound?'🔊':'🔇';soundButton.setAttribute('aria-label',sound?'Звук включён':'Звук выключен');}
+let soundGraph=null,motion=null,lastClickTime=-10;
+function updateSound(){
+  soundButton.textContent=sound?'🔊':'🔇';
+  soundButton.setAttribute('aria-label',sound?'Звук включён':'Звук выключен');
+  if(soundGraph) soundGraph.master.gain.setTargetAtTime(sound ? .72 : 0,audioCtx.currentTime,.015);
+}
+function initSoundGraph(){
+  if(soundGraph)return soundGraph;
+  const c=audioCtx,master=c.createGain(),dry=c.createGain(),wet=c.createGain(),reverb=c.createConvolver(),compressor=c.createDynamicsCompressor();
+  master.gain.value=sound ? .72 : 0;dry.gain.value=.88;wet.gain.value=.22;
+  compressor.threshold.value=-16;compressor.knee.value=12;compressor.ratio.value=4;compressor.attack.value=.003;compressor.release.value=.15;
+  const length=Math.floor(c.sampleRate*.48),ir=c.createBuffer(2,length,c.sampleRate);
+  for(let ch=0;ch<2;ch++){
+    const data=ir.getChannelData(ch);
+    for(let i=0;i<length;i++){const t=i/length;data[i]=(Math.random()*2-1)*Math.pow(1-t,4);}
+  }
+  reverb.buffer=ir;reverb.connect(wet);dry.connect(compressor);wet.connect(compressor);compressor.connect(master);master.connect(c.destination);
+  const noise=c.createBuffer(1,Math.floor(c.sampleRate*1.1),c.sampleRate),samples=noise.getChannelData(0);
+  for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1;
+  soundGraph={master,dry,reverb,noise};return soundGraph;
+}
 function unlockSound(){
   if(!sound)return;
   try {
     audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();
+    initSoundGraph();
     if(audioCtx.state!=='running')audioCtx.resume().catch(()=>{});
   }catch(_){}
+}
+function audioReady(){return Boolean(sound&&audioCtx&&audioCtx.state==='running'&&soundGraph);}
+function connectFX(node,pan=0){
+  const graph=soundGraph,c=audioCtx;
+  let output=node;
+  if(c.createStereoPanner){const p=c.createStereoPanner();p.pan.value=Math.max(-1,Math.min(1,pan));node.connect(p);output=p;}
+  output.connect(graph.dry);output.connect(graph.reverb);
+}
+function impact(freq,end,duration,volume,pan=0,delay=0,type='sine'){
+  if(!audioReady())return;
+  try{
+    const c=audioCtx,t=c.currentTime+delay,osc=c.createOscillator(),gain=c.createGain();
+    osc.type=type;osc.frequency.setValueAtTime(freq,t);osc.frequency.exponentialRampToValueAtTime(Math.max(28,end),t+duration);
+    gain.gain.setValueAtTime(.001,t);gain.gain.linearRampToValueAtTime(volume,t+.006);gain.gain.exponentialRampToValueAtTime(.001,t+duration);
+    osc.connect(gain);connectFX(gain,pan);osc.start(t);osc.stop(t+duration+.01);
+  }catch(_){}
+}
+function noiseBurst(freq,duration,volume,pan=0,delay=0,q=.8){
+  if(!audioReady())return;
+  try{
+    const c=audioCtx,t=c.currentTime+delay,src=c.createBufferSource(),filter=c.createBiquadFilter(),gain=c.createGain();
+    src.buffer=soundGraph.noise;filter.type='bandpass';filter.frequency.value=freq;filter.Q.value=q;
+    gain.gain.setValueAtTime(.001,t);gain.gain.linearRampToValueAtTime(volume,t+.004);gain.gain.exponentialRampToValueAtTime(.001,t+duration);
+    src.connect(filter);filter.connect(gain);connectFX(gain,pan);
+    src.start(t,Math.random()*.3,duration+.005);
+  }catch(_){}
+}
+function fxClick(){impact(145,75,.10,.10,0);noiseBurst(2600,.025,.095,0);}
+function fxStart(){impact(190,55,.24,.14,0);noiseBurst(1100,.22,.11,.25,0,.7);}
+function fxTick(tick,u){
+  if(!audioReady())return;
+  const t=audioCtx.currentTime;
+  if(t-lastClickTime<.038)return;
+  lastClickTime=t;
+  const pan=Math.sin(tick*1.17)*.7;
+  const f=1230+(tick%5)*220;
+  noiseBurst(f,.045+.025*u,.105,pan,0,1.35);
+  impact(175+tick%4*32,95,.055+.05*u,.095,pan,.003,'triangle');
+}
+function stopMotion(){
+  if(!motion)return;
+  const m=motion;motion=null;
+  try{const t=audioCtx.currentTime;m.gain.gain.cancelScheduledValues(t);m.gain.gain.setTargetAtTime(.001,t,.04);m.src.stop(t+.18);}catch(_){}
+}
+function fxMotion(key,u){
+  if(!audioReady())return;
+  try{
+    const c=audioCtx,t=c.currentTime;
+    if(!motion||motion.key!==key){
+      stopMotion();
+      const src=c.createBufferSource(),filter=c.createBiquadFilter(),gain=c.createGain();
+      src.buffer=soundGraph.noise;src.loop=true;filter.type='bandpass';filter.Q.value=.75;gain.gain.value=.001;
+      src.connect(filter);filter.connect(gain);connectFX(gain,0);src.start(t);
+      motion={key,src,filter,gain};
+    }
+    const speed=Math.pow(1-u,2);
+    motion.filter.frequency.setTargetAtTime(190+1050*speed,t,.065);
+    motion.gain.gain.setTargetAtTime(.004+.13*speed,t,.055);
+  }catch(_){}
+}
+function fxWinner(){
+  stopMotion();
+  // A solid mechanical lock, followed by a short wide, non-musical burst.
+  impact(115,43,.27,.15,0);
+  noiseBurst(2300,.10,.16,-.28,0,1.2);
+  noiseBurst(5200,.42,.12,-.75,.045,.75);
+  noiseBurst(4100,.52,.11,.78,.075,.65);
+  impact(420,210,.16,.045,.2,.04,'triangle');
 }
 updateSound();
 document.addEventListener('pointerdown',unlockSound,{passive:true});
 document.addEventListener('keydown',unlockSound);
-soundButton.onclick=()=>{sound=!sound;try{localStorage.setItem('roulette-sound',sound?'on':'off');}catch(_){}updateSound();if(sound){unlockSound();tone(500,.045);}};
-function tone(freq,duration=.025){if(!sound||!audioCtx||audioCtx.state!=='running')return;try{const osc=audioCtx.createOscillator(),gain=audioCtx.createGain(),t=audioCtx.currentTime;osc.type='triangle';osc.frequency.value=freq;gain.gain.setValueAtTime(.055,t);gain.gain.exponentialRampToValueAtTime(.001,t+duration);osc.connect(gain);gain.connect(audioCtx.destination);osc.start(t);osc.stop(t+duration);}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopMotion();});
+soundButton.onclick=()=>{sound=!sound;try{localStorage.setItem('roulette-sound',sound?'on':'off');}catch(_){}if(sound){unlockSound();fxClick();}else stopMotion();updateSound();};
 function confetti(){for(let i=0;i<38;i++){const c=el('i','confetti');c.style.left=Math.random()*100+'vw';c.style.background=colors[i%colors.length];c.style.animationDelay=Math.random()*.7+'s';document.body.append(c);setTimeout(()=>c.remove(),2600);}}
 function copy(text){if(navigator.clipboard?.writeText)navigator.clipboard.writeText(text).then(()=>{error('');tg?.HapticFeedback?.notificationOccurred('success');}).catch(()=>prompt('Скопируйте текст:',text));else prompt('Скопируйте текст:',text);}
 function render(){
   const phase=room?.phase||'home';
   const key=[phase,room?.code,room?.version,busy,sessionCode,Boolean(initData),Boolean(API)].join('|');
-  if(key===displayKey)return;displayKey=key;cancelAnimationFrame(frame);view.replaceChildren();
+  if(key===displayKey)return;displayKey=key;cancelAnimationFrame(frame);if(phase!=='round'||motion?.key!==room.code+':'+room.round.number)stopMotion();view.replaceChildren();
   if(!room){
     const p=panel(sessionCode?'Ожидайте':'');
     if(!initData){put(p,el('p','','Откройте Mini App через меню бота, чтобы Telegram подтвердил вашу личность.'),btn('Открыть @GuidebustersBot',()=>location.href='https://t.me/GuidebustersBot','primary wide'));view.append(p);return;}
@@ -140,7 +229,7 @@ function render(){
       const n=r.ids.length,ix=r.ids.indexOf(r.winnerId),target=targetAngle(n,ix);
       // Capture the synchronized time once; later network polls cannot rewind or jump the wheel.
       if(!spinClock||spinClock.key!==endKey){
-        spinClock={key:endKey,base:performance.now(),elapsed:now()-r.startsAt,progress:0,lastTick:-1};
+        spinClock={key:endKey,base:performance.now(),elapsed:now()-r.startsAt,progress:0,lastTick:-1,soundStarted:false};
       }
       const clock=spinClock,duration=r.endsAt-r.startsAt;
       function animate(){
@@ -152,11 +241,11 @@ function render(){
         if(elapsed<0)status.textContent='Старт через '+Math.ceil(-elapsed/1000)+'…';
         else if(u<1){
           status.textContent='Вращает: '+name(r.spinnerId);const tick=Math.floor(angle/(Math.PI*2/n));
-          if(clock.lastTick!==tick){clock.lastTick=tick;tone(360+tick%4*45);}
+          if(audioReady()&&!clock.soundStarted){clock.soundStarted=true;fxStart();}fxMotion(endKey,u);if(clock.lastTick!==tick){clock.lastTick=tick;fxTick(tick,u);}
         }else{
           status.textContent=name(r.winnerId);
-          if(lastWinner!==endKey){lastWinner=endKey;confetti();tg?.HapticFeedback?.notificationOccurred('success');tone(720,.13);}
-          progress.classList.add('hidden');
+          if(lastWinner!==endKey){lastWinner=endKey;confetti();tg?.HapticFeedback?.notificationOccurred('success');fxWinner();}
+          stopMotion();progress.classList.add('hidden');
           if(r.winnerId===me){controls.append(el('h2','','Выберите задание'));room.tasksRemaining.forEach(task=>controls.append(btn(task,()=>action('choose',{round:r.number,task}),'choice',busy)));}
           else controls.append(el('p','center','Выбирает задание'));
           return;
