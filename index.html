@@ -35,7 +35,7 @@ function el(tag,cls,txt){const x=document.createElement(tag);if(cls)x.className=
 function put(p,...items){p.append(...items);return p;}
 function btn(text,fn,cls='',disabled=false){const b=el('button',cls,text);b.disabled=disabled;b.onclick=fn;return b;}
 function error(msg){errEl.textContent=msg||'';errEl.classList.toggle('hidden',!msg);}
-function tasksFor(n){return n===3?['Неучёт + Слак','Метки','Дашборд']:n===4?['Неучёт + Слак','Метки до 14:00','Метки после 14:00','Дашборд']:n===5?['Неучёт + Слак','Метки до 14:00','Метки после 14:00','Дашборд до 14:00','Дашборд после 14:00']:[];}
+function tasksFor(n){return n===2?['Неучёт + метки','Слак + дашборд']:n===3?['Неучёт + Слак','Метки','Дашборд']:n===4?['Неучёт + Слак','Метки до 14:00','Метки после 14:00','Дашборд']:n===5?['Неучёт + Слак','Метки до 14:00','Метки после 14:00','Дашборд до 14:00','Дашборд после 14:00']:[];}
 function name(id){return room?.players.find(p=>p.id===id)?.name||'Участник';}
 function panel(title){return put(el('section','panel'),el('h2','',title));}
 function now(){return Date.now()+offset;}
@@ -89,8 +89,8 @@ function render(){
     room.players.forEach((u,i)=>{const a=el('span','avatar',u.name.slice(0,1).toUpperCase());a.style.background=colors[i]+'44';put(p,put(el('div','member'),a,el('strong','',u.name),el('small','',u.id===me?'Вы':'')));});view.append(p);
     const t=panel('Задания на смену');
     const tasks=tasksFor(room.players.length);
-    if(tasks.length)tasks.forEach(v=>t.append(el('div','task',v)));else t.append(el('p','','Список появится, когда присоединятся минимум трое.'));
-    view.append(t,put(el('div','stack'),btn('Запустить рулетку',()=>action('start',{version:room.version}),'primary wide',busy||room.players.length<3),btn(room.group?'Покинуть игру':'Выйти из комнаты',()=>action('leave'),'wide',busy)));return;
+    if(tasks.length)tasks.forEach(v=>t.append(el('div','task',v)));else t.append(el('p','','Список появится, когда присоединятся минимум двое.'));
+    view.append(t,put(el('div','stack'),btn('Запустить рулетку',()=>action('start',{version:room.version}),'primary wide',busy||room.players.length<2),btn(room.group?'Покинуть игру':'Выйти из комнаты',()=>action('leave'),'wide',busy)));return;
   }
   if(phase==='round'){
     const r=room.round,p=panel('Раунд '+r.number+' из '+(room.players.length-1));
