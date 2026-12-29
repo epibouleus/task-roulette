@@ -1,0 +1,1 @@
+window.ROULETTE_API = 'https://script.google.com/macros/s/AKfycbxBzqGM5Uzgtlm40bNPEvTv8dvXJ4j1KMi1XVru4zaXe6IJ3tUv7z6geofqKNT30HCY1w/exec';
