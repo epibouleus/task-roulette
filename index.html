@@ -27,6 +27,9 @@ const view=document.getElementById('view'),errEl=document.getElementById('error'
 const colors=['#7ddcb1','#f5bd74','#f08da7','#90b9ff','#baabff'];
 let room=null,me=null,offset=0,busy=false,polling=false,displayKey='',audioCtx=null,sound=false,lastTick=-1,lastWinner='',frame=0,stopped=false,sessionCode='';
 try{sessionCode=localStorage.getItem('roulette-room')||'';}catch(e){}
+const launchParam=tg?.initDataUnsafe?.start_param||new URLSearchParams(location.search).get('tgWebAppStartParam')||'';
+const groupLaunch=/^[A-F0-9]{8}$/.test(launchParam);
+if(groupLaunch)sessionCode=launchParam;
 function setCode(code){sessionCode=code;try{if(code)localStorage.setItem('roulette-room',code);else localStorage.removeItem('roulette-room');}catch(e){}}
 function el(tag,cls,txt){const x=document.createElement(tag);if(cls)x.className=cls;if(txt!==undefined)x.textContent=txt;return x;}
 function put(p,...items){p.append(...items);return p;}
@@ -75,18 +78,19 @@ function render(){
     const p=panel('Начать игру');
     if(!initData){put(p,el('p','','Откройте Mini App через меню бота, чтобы Telegram подтвердил вашу личность.'),btn('Открыть @GuidebustersBot',()=>location.href='https://t.me/GuidebustersBot','primary wide'));view.append(p);return;}
     if(!API){put(p,el('p','','Сервер пока не подключён. После настройки появятся создание и вход в комнату.'));view.append(p);return;}
-    if(sessionCode){put(p,el('p','','Восстанавливаем комнату '+sessionCode+'…'),btn('Вернуться на главный экран',()=>{setCode('');render();},'wide'));view.append(p);return;}
+    if(sessionCode){put(p,el('p','',groupLaunch?'Открываем игру из рабочего чата…':'Восстанавливаем комнату '+sessionCode+'…'),btn('Вернуться на главный экран',()=>{setCode('');render();},'wide'));view.append(p);return;}
+    if(groupLaunch){put(p,el('p','','Если вы ещё не зарегистрированы, вернитесь в рабочий чат и нажмите «Присоединиться к игре», затем снова откройте рулетку.'),btn('Вернуться в чат',()=>tg?.close(),'primary wide'));view.append(p);return;}
     put(p,el('p','','Создайте комнату или введите код, который прислал коллега.'),btn('Создать комнату',()=>action('create'),'primary wide',busy));
     const join=el('div','join'),input=el('input');input.placeholder='Код комнаты';input.maxLength=8;input.autocomplete='off';input.setAttribute('aria-label','Код комнаты');const go=()=>{const code=input.value.trim().toUpperCase();if(!/^[A-F0-9]{8}$/.test(code))return error('Введите восемь символов кода.');action('join',{code});};input.onkeydown=e=>{if(e.key==='Enter')go();};put(join,input,btn('Войти',go,'',busy));p.append(el('div','', ' '),join);view.append(p);return;
   }
-  const top=el('section','panel'),left=el('div');put(left,el('small','','Код комнаты'),el('div','code',room.code));put(top,put(el('div','row'),left,btn('Копировать',()=>copy(room.code),'ghost')));view.append(top);
+  const top=el('section','panel'),left=el('div');if(room.group){put(left,el('small','','Рабочий чат'),el('strong','','Общая игра'));put(top,left);}else{put(left,el('small','','Код комнаты'),el('div','code',room.code));put(top,put(el('div','row'),left,btn('Копировать',()=>copy(room.code),'ghost')));}view.append(top);
   if(phase==='lobby'){
     const p=panel('Участники · '+room.players.length+'/5');
     room.players.forEach((u,i)=>{const a=el('span','avatar',u.name.slice(0,1).toUpperCase());a.style.background=colors[i]+'44';put(p,put(el('div','member'),a,el('strong','',u.name),el('small','',u.id===me?'Вы':'')));});view.append(p);
     const t=panel('Задания на смену');
     const tasks=tasksFor(room.players.length);
     if(tasks.length)tasks.forEach(v=>t.append(el('div','task',v)));else t.append(el('p','','Список появится, когда присоединятся минимум трое.'));
-    view.append(t,put(el('div','stack'),btn('Запустить рулетку',()=>action('start',{version:room.version}),'primary wide',busy||room.players.length<3),btn('Выйти из комнаты',()=>action('leave'),'wide',busy)));return;
+    view.append(t,put(el('div','stack'),btn('Запустить рулетку',()=>action('start',{version:room.version}),'primary wide',busy||room.players.length<3),btn(room.group?'Покинуть игру':'Выйти из комнаты',()=>action('leave'),'wide',busy)));return;
   }
   if(phase==='round'){
     const r=room.round,p=panel('Раунд '+r.number+' из '+(room.players.length-1));
@@ -108,7 +112,7 @@ function render(){
   const results=panel('Распределение');
   if(!room.assignments.length)results.append(el('p','','Пока никто не выбрал задание.'));
   room.assignments.forEach(a=>results.append(put(el('div','result'),el('span','',name(a.id)),el('b','',a.task))));view.append(results);
-  if(phase==='done'){const resultText=room.players.map(u=>u.name+' — '+room.assignments.find(a=>a.id===u.id)?.task).join('\n');view.append(put(el('div','stack'),btn('Скопировать распределение',()=>copy(resultText),'primary wide'),btn('Новая игра',()=>{room=null;setCode('');render();},'wide')));}
+  if(phase==='done'){const resultText=room.players.map(u=>u.name+' — '+room.assignments.find(a=>a.id===u.id)?.task).join('\n');view.append(put(el('div','stack'),btn('Скопировать распределение',()=>copy(resultText),'primary wide'),btn(room.group?'Вернуться в чат':'Новая игра',()=>{if(room.group){tg?.close();return;}room=null;setCode('');render();},'wide')));}
 }
 function draw(canvas,ids,rotation){
   const ctx=canvas.getContext('2d'),cx=400,cy=400,rad=382,step=Math.PI*2/ids.length;
@@ -125,3 +129,4 @@ function draw(canvas,ids,rotation){
 }
 render();poll();
 </script></body></html>
+
