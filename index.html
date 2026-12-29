@@ -11,10 +11,10 @@
 main{width:min(100%,520px);margin:auto;padding:calc(20px + env(safe-area-inset-top)) 18px calc(38px + env(safe-area-inset-bottom))}
 header{display:flex;align-items:center;justify-content:space-between;margin-bottom:24px}h1{font-size:25px;line-height:1.15;margin:0;letter-spacing:-.8px}h2{font-size:19px;margin:0 0 12px}p{margin:8px 0;color:var(--muted)}small{color:var(--muted)}.logo{display:flex;gap:12px;align-items:center}.logo b{width:37px;height:37px;background:conic-gradient(#63dca4 0 20%,#f6bb65 20% 40%,#ef829f 40% 60%,#7fb2ff 60% 80%,#ae9bff 80%);border-radius:50%;border:5px solid #fff3;box-shadow:0 0 24px #a7f3d022}
 .panel{background:var(--panel);border:1px solid var(--border);border-radius:20px;padding:18px;margin:12px 0;box-shadow:0 12px 32px #0002}.row{display:flex;align-items:center;justify-content:space-between;gap:12px}.stack{display:grid;gap:10px}.muted{color:var(--muted)}.pill{font-size:12px;border:1px solid #54637d;border-radius:20px;padding:5px 10px;white-space:nowrap}button,input{font:inherit;border:1px solid var(--border);border-radius:12px;min-height:48px;color:var(--text);background:var(--panel2);padding:11px 14px}button{cursor:pointer;font-weight:650}button:disabled{opacity:.42;cursor:not-allowed}.primary{background:var(--accent);color:#08291e;border-color:transparent}.wide{width:100%}.ghost{min-height:36px;font-size:13px}.code{font:700 23px/1.2 ui-monospace,monospace;letter-spacing:2px}.member{display:flex;gap:10px;align-items:center;padding:11px 0;border-bottom:1px solid #ffffff0f}.member:last-child{border:0}.avatar{width:35px;height:35px;background:#35465f;display:grid;place-items:center;border-radius:50%;font-weight:750}.member strong{flex:1;overflow-wrap:anywhere}.task{padding:10px 12px;background:#ffffff06;border-radius:10px}.wheel-wrap{position:relative;margin:20px auto 8px;max-width:380px;aspect-ratio:1}.wheel-wrap:before{content:'';position:absolute;inset:1%;border:1px solid #ffffff20;border-radius:50%}canvas{width:100%;height:100%;display:block}.pointer{position:absolute;top:-3px;left:50%;transform:translateX(-50%);z-index:2;width:0;height:0;border-left:13px solid transparent;border-right:13px solid transparent;border-top:26px solid #fff;filter:drop-shadow(0 3px 4px #0008)}.center{text-align:center}.status{min-height:48px;text-align:center;color:#e3eafe;font-weight:650}.error{color:#ffb1b1;background:#512c38;border-radius:12px;padding:10px 12px;margin:8px 0}.notice{background:#26364b;border-radius:12px;padding:12px;font-size:14px}.result{display:grid;grid-template-columns:1fr 1.15fr;gap:8px;border-bottom:1px solid var(--border);padding:12px 0}.result:last-child{border:none}.result b{color:var(--accent);overflow-wrap:anywhere}.result span{overflow-wrap:anywhere}.choice{text-align:left}.choice:hover{border-color:var(--accent)}.confetti{position:fixed;top:-20px;width:9px;height:14px;z-index:30;pointer-events:none;animation:fall 1.8s ease-in forwards}@keyframes fall{to{transform:translateY(105vh) rotate(650deg);opacity:0}}.hidden{display:none!important}.subtle{font-weight:500;min-height:38px;background:transparent}.join{display:flex;gap:8px}.join input{width:0;flex:1;text-transform:uppercase;letter-spacing:1px}.progress{height:5px;background:#ffffff18;border-radius:99px;overflow:hidden}.progress i{display:block;height:100%;background:var(--accent);transition:width .1s}
-</style>
+.ready-chips{display:flex;flex-wrap:wrap;justify-content:center;gap:7px}.ready-chip{border-radius:20px;padding:5px 10px;background:#ffffff0b;color:var(--muted);font-size:13px}.ready-chip.ready{background:#a7f3d027;color:var(--accent)}.ready-chip.ready:before{content:'✓ ';}.status{min-height:28px;margin:6px 0}.wheel-wrap{margin:8px auto 6px}.progress{margin-bottom:10px}.panel:has(.wheel-wrap){padding:14px}.status:empty{min-height:0;margin:0}.panel:has(.ready-chips) .progress.hidden{display:none}</style>
 </head>
 <body><main>
-<header><div class="logo"><b></b><div><h1>Рулетка заданий</h1><small>Распределение смены</small></div></div><button id="sound" class="ghost" aria-label="Звук выключен">🔇</button></header>
+<header><div class="logo"><b></b><div><h1>Рулетка заданий</h1></div></div><button id="sound" class="ghost" aria-label="Звук включён">🔊</button></header>
 <div id="error" class="error hidden" role="alert"></div><div id="view"></div>
 </main>
 <script>
@@ -25,8 +25,9 @@ const initData=tg?.initData||'';
 const API=window.ROULETTE_API||'';
 const view=document.getElementById('view'),errEl=document.getElementById('error');
 const colors=['#7ddcb1','#f5bd74','#f08da7','#90b9ff','#baabff'];
-let room=null,me=null,offset=0,busy=false,polling=false,displayKey='',audioCtx=null,sound=false,lastTick=-1,lastWinner='',frame=0,stopped=false,sessionCode='';
-try{sessionCode=localStorage.getItem('roulette-room')||'';}catch(e){}
+let room=null,me=null,offset=0,busy=false,polling=false,displayKey='',audioCtx=null,sound=true,lastTick=-1,lastWinner='',frame=0,stopped=false,sessionCode='';
+try{sessionCode=localStorage.getItem('roulette-room')||'';sound=localStorage.getItem('roulette-sound')!=='off';}catch(e){}
+let spinClock=null;
 const launchParam=tg?.initDataUnsafe?.start_param||new URLSearchParams(location.search).get('tgWebAppStartParam')||'';
 const groupLaunch=/^[A-F0-9]{8}$/.test(launchParam);
 if(groupLaunch)sessionCode=launchParam;
@@ -37,7 +38,7 @@ function btn(text,fn,cls='',disabled=false){const b=el('button',cls,text);b.disa
 function error(msg){errEl.textContent=msg||'';errEl.classList.toggle('hidden',!msg);}
 function tasksFor(n){return n===2?['Неучёт + метки','Слак + дашборд']:n===3?['Неучёт + Слак','Метки','Дашборд']:n===4?['Неучёт + Слак','Метки до 14:00','Метки после 14:00','Дашборд']:n===5?['Неучёт + Слак','Метки до 14:00','Метки после 14:00','Дашборд до 14:00','Дашборд после 14:00']:[];}
 function name(id){return room?.players.find(p=>p.id===id)?.name||'Участник';}
-function panel(title){return put(el('section','panel'),el('h2','',title));}
+function panel(title){const p=el('section','panel');if(title)p.append(el('h2','',title));return p;}
 function now(){return Date.now()+offset;}
 async function request(action,args={}){
   if(!API)throw Error('Сначала необходимо указать URL сервера в config.js.');
@@ -64,56 +65,104 @@ async function poll(){
   catch(e){if(!busy&&sessionCode===code){error(e.message);if(/Комната не найдена|Срок жизни|не зарегистрированы/.test(e.message)){room=null;setCode('');render();}}}
   finally{polling=false;}
 }
-setInterval(poll,2600);document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
-document.getElementById('sound').onclick=async()=>{sound=!sound;const b=document.getElementById('sound');b.textContent=sound?'🔊':'🔇';b.setAttribute('aria-label',sound?'Звук включён':'Звук выключен');if(sound){try{audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();await audioCtx.resume();tone(500,.045);}catch(e){}}};
+setInterval(poll,1800);document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
+const soundButton=document.getElementById('sound');
+function updateSound(){soundButton.textContent=sound?'🔊':'🔇';soundButton.setAttribute('aria-label',sound?'Звук включён':'Звук выключен');}
+function unlockSound(){
+  if(!sound)return;
+  try {
+    audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();
+    if(audioCtx.state!=='running')audioCtx.resume().catch(()=>{});
+  }catch(_){}
+}
+updateSound();
+document.addEventListener('pointerdown',unlockSound,{passive:true});
+document.addEventListener('keydown',unlockSound);
+soundButton.onclick=()=>{sound=!sound;try{localStorage.setItem('roulette-sound',sound?'on':'off');}catch(_){}updateSound();if(sound){unlockSound();tone(500,.045);}};
 function tone(freq,duration=.025){if(!sound||!audioCtx||audioCtx.state!=='running')return;try{const osc=audioCtx.createOscillator(),gain=audioCtx.createGain(),t=audioCtx.currentTime;osc.type='triangle';osc.frequency.value=freq;gain.gain.setValueAtTime(.055,t);gain.gain.exponentialRampToValueAtTime(.001,t+duration);osc.connect(gain);gain.connect(audioCtx.destination);osc.start(t);osc.stop(t+duration);}catch(e){}}
 function confetti(){for(let i=0;i<38;i++){const c=el('i','confetti');c.style.left=Math.random()*100+'vw';c.style.background=colors[i%colors.length];c.style.animationDelay=Math.random()*.7+'s';document.body.append(c);setTimeout(()=>c.remove(),2600);}}
 function copy(text){if(navigator.clipboard?.writeText)navigator.clipboard.writeText(text).then(()=>{error('');tg?.HapticFeedback?.notificationOccurred('success');}).catch(()=>prompt('Скопируйте текст:',text));else prompt('Скопируйте текст:',text);}
 function render(){
   const phase=room?.phase||'home';
-  const afterSpin=phase==='round'&&now()>=room.round.endsAt;
-  const key=[phase,room?.code,room?.version,afterSpin,busy,sessionCode,Boolean(initData),Boolean(API)].join('|');
+  const key=[phase,room?.code,room?.version,busy,sessionCode,Boolean(initData),Boolean(API)].join('|');
   if(key===displayKey)return;displayKey=key;cancelAnimationFrame(frame);view.replaceChildren();
   if(!room){
-    const p=panel('Начать игру');
+    const p=panel(sessionCode?'Ожидайте':'');
     if(!initData){put(p,el('p','','Откройте Mini App через меню бота, чтобы Telegram подтвердил вашу личность.'),btn('Открыть @GuidebustersBot',()=>location.href='https://t.me/GuidebustersBot','primary wide'));view.append(p);return;}
     if(!API){put(p,el('p','','Сервер пока не подключён. После настройки появятся создание и вход в комнату.'));view.append(p);return;}
-    if(sessionCode){put(p,el('p','',groupLaunch?'Открываем игру из рабочего чата…':'Восстанавливаем комнату '+sessionCode+'…'),btn('Вернуться на главный экран',()=>{setCode('');render();},'wide'));view.append(p);return;}
-    if(groupLaunch){put(p,el('p','','Если вы ещё не зарегистрированы, вернитесь в рабочий чат и нажмите «Присоединиться к игре», затем снова откройте рулетку.'),btn('Вернуться в чат',()=>tg?.close(),'primary wide'));view.append(p);return;}
+    if(sessionCode){p.classList.add('center');view.append(p);return;}
+    if(groupLaunch){put(p,el('p','','Если вы ещё не зарегистрированы, вернитесь в рабочий чат и нажмите «Участвовать в распределении», затем снова откройте рулетку.'),btn('Вернуться в чат',()=>tg?.close(),'primary wide'));view.append(p);return;}
     put(p,el('p','','Создайте комнату или введите код, который прислал коллега.'),btn('Создать комнату',()=>action('create'),'primary wide',busy));
     const join=el('div','join'),input=el('input');input.placeholder='Код комнаты';input.maxLength=8;input.autocomplete='off';input.setAttribute('aria-label','Код комнаты');const go=()=>{const code=input.value.trim().toUpperCase();if(!/^[A-F0-9]{8}$/.test(code))return error('Введите восемь символов кода.');action('join',{code});};input.onkeydown=e=>{if(e.key==='Enter')go();};put(join,input,btn('Войти',go,'',busy));p.append(el('div','', ' '),join);view.append(p);return;
   }
-  const top=el('section','panel'),left=el('div');if(room.group){put(left,el('small','','Рабочий чат'),el('strong','','Общая игра'));put(top,left);}else{put(left,el('small','','Код комнаты'),el('div','code',room.code));put(top,put(el('div','row'),left,btn('Копировать',()=>copy(room.code),'ghost')));}view.append(top);
+  if(!room.group&&phase==='lobby'){const top=el('section','panel'),left=el('div');put(left,el('small','','Код комнаты'),el('div','code',room.code));put(top,put(el('div','row'),left,btn('Копировать',()=>copy(room.code),'ghost')));view.append(top);}
   if(phase==='lobby'){
     const p=panel('Участники · '+room.players.length+'/5');
     room.players.forEach((u,i)=>{const a=el('span','avatar',u.name.slice(0,1).toUpperCase());a.style.background=colors[i]+'44';put(p,put(el('div','member'),a,el('strong','',u.name),el('small','',u.id===me?'Вы':'')));});view.append(p);
     const t=panel('Задания на смену');
     const tasks=tasksFor(room.players.length);
     if(tasks.length)tasks.forEach(v=>t.append(el('div','task',v)));else t.append(el('p','','Список появится, когда присоединятся минимум двое.'));
-    view.append(t,put(el('div','stack'),btn('Запустить рулетку',()=>action('start',{version:room.version}),'primary wide',busy||room.players.length<2),btn(room.group?'Покинуть игру':'Выйти из комнаты',()=>action('leave'),'wide',busy)));return;
+    view.append(t,put(el('div','stack'),btn('Крутить!',()=>action('start',{version:room.version}),'primary wide',busy||room.players.length<2),btn('Покинуть распределение',()=>action('leave'),'wide',busy)));return;
   }
   if(phase==='round'){
-    const r=room.round,p=panel('Раунд '+r.number+' из '+(room.players.length-1));
-    const wheel=el('div','wheel-wrap'),canvas=el('canvas');canvas.width=800;canvas.height=800;put(wheel,el('div','pointer'),canvas);const status=el('div','status'),progress=el('div','progress'),bar=el('i');progress.append(bar);put(p,wheel,status,progress);view.append(p);
-    if(afterSpin){const choosing=r.winnerId===me;const c=panel(choosing?'Ваш ход — выберите задание':'Задание выбирает '+name(r.winnerId));const list=el('div','stack');room.tasksRemaining.forEach(task=>list.append(btn(task,()=>action('choose',{round:r.number,task}),'choice',busy||!choosing)));c.append(list);view.append(c);}
+    const r=room.round,p=panel();
+    const wheel=el('div','wheel-wrap'),canvas=el('canvas');canvas.width=800;canvas.height=800;
+    put(wheel,el('div','pointer'),canvas);
+    const status=el('div','status'),progress=el('div','progress'),bar=el('i');progress.append(bar);
+    const controls=el('div','stack');put(p,wheel,status,progress,controls);view.append(p);
     const endKey=room.code+':'+r.number;
-    function animate(){
-      if(room?.phase!=='round'||room.round.number!==r.number)return;
-      const t=now(),u=Math.max(0,Math.min(1,(t-r.startsAt)/(r.endsAt-r.startsAt))),n=r.ids.length,ix=r.ids.indexOf(r.winnerId),angle=(Math.PI*2*6-(ix+.5)*Math.PI*2/n+Math.PI*2)*(1-Math.pow(1-u,3));
-      draw(canvas,r.ids,angle);bar.style.width=(u*100)+'%';
-      if(t<r.startsAt)status.textContent='Старт через '+Math.ceil((r.startsAt-t)/1000)+'…';
-      else if(u<1){status.textContent='Рулетка вращается…';const tick=Math.floor(angle/(Math.PI*2/n));if(lastTick!==tick){lastTick=tick;tone(360+tick%4*45);}}
-      else {status.textContent='Выпал участник: '+name(r.winnerId);if(lastWinner!==endKey){lastWinner=endKey;confetti();tg?.HapticFeedback?.notificationOccurred('success');tone(720,.13);}if(!afterSpin){render();return;}}
-      if(u<1)frame=requestAnimationFrame(animate);
-    }animate();
-  } else {
-    const p=panel('Смена распределена!');p.append(el('p','','Все участники получили задания.'));view.append(p);
+    if(r.startsAt==null){
+      draw(canvas,r.ids,0);
+      progress.classList.add('hidden');
+      const ready=r.readyIds||[],canSpin=r.ids.includes(me)&&!ready.includes(me);
+      const chips=el('div','ready-chips');
+      for(const id of r.ids){const chip=el('span',ready.includes(id)?'ready-chip ready':'ready-chip',name(id));chips.append(chip);}
+      controls.append(chips);
+      if(r.ids.includes(me))controls.append(btn(ready.includes(me)?'✓ Готово':'Крутить!',()=>action('spin',{round:r.number}),'primary wide',busy||!canSpin));
+      function wait(){
+        if(room?.phase!=='round'||room.round.number!==r.number||room.round.startsAt!=null)return;
+        const seconds=r.readyDeadline==null?null:Math.max(0,Math.ceil((r.readyDeadline-now())/1000));
+        status.textContent='Готовы: '+ready.length+'/'+r.ids.length+(seconds!==null?' · '+seconds+' с':'');
+        frame=requestAnimationFrame(wait);
+      }wait();
+    }else{
+      const n=r.ids.length,ix=r.ids.indexOf(r.winnerId),target=targetAngle(n,ix);
+      // Capture the synchronized time once; later network polls cannot rewind or jump the wheel.
+      if(!spinClock||spinClock.key!==endKey){
+        spinClock={key:endKey,base:performance.now(),elapsed:now()-r.startsAt,progress:0,lastTick:-1};
+      }
+      const clock=spinClock,duration=r.endsAt-r.startsAt;
+      function animate(){
+        if(room?.phase!=='round'||room.round.number!==r.number)return;
+        const elapsed=clock.elapsed+performance.now()-clock.base;
+        const u=Math.max(clock.progress,Math.min(1,Math.max(0,elapsed/duration)));clock.progress=u;
+        const angle=u===1?target:target*(1-Math.pow(1-u,3));
+        draw(canvas,r.ids,angle);bar.style.width=(u*100)+'%';
+        if(elapsed<0)status.textContent='Старт через '+Math.ceil(-elapsed/1000)+'…';
+        else if(u<1){
+          status.textContent='';const tick=Math.floor(angle/(Math.PI*2/n));
+          if(clock.lastTick!==tick){clock.lastTick=tick;tone(360+tick%4*45);}
+        }else{
+          status.textContent=name(r.winnerId);
+          if(lastWinner!==endKey){lastWinner=endKey;confetti();tg?.HapticFeedback?.notificationOccurred('success');tone(720,.13);}
+          progress.classList.add('hidden');
+          if(r.winnerId===me){controls.append(el('h2','','Выберите задание'));room.tasksRemaining.forEach(task=>controls.append(btn(task,()=>action('choose',{round:r.number,task}),'choice',busy)));}
+          else controls.append(el('p','center','Выбирает задание'));
+          return;
+        }
+        frame=requestAnimationFrame(animate);
+      }animate();
+    }
+  }else if(phase==='done'){
+    view.append(panel('Задания распределены!'));
   }
-  const results=panel('Распределение');
-  if(!room.assignments.length)results.append(el('p','','Пока никто не выбрал задание.'));
-  room.assignments.forEach(a=>results.append(put(el('div','result'),el('span','',name(a.id)),el('b','',a.task))));view.append(results);
+  if(room.assignments.length){
+    const results=panel(phase==='done'?'':'Распределение');
+    room.assignments.forEach(a=>results.append(put(el('div','result'),el('span','',name(a.id)),el('b','',a.task))));view.append(results);
+  }
   if(phase==='done'){const resultText=room.players.map(u=>u.name+' — '+room.assignments.find(a=>a.id===u.id)?.task).join('\n');view.append(put(el('div','stack'),btn('Скопировать распределение',()=>copy(resultText),'primary wide'),btn(room.group?'Вернуться в чат':'Новая игра',()=>{if(room.group){tg?.close();return;}room=null;setCode('');render();},'wide')));}
 }
+function targetAngle(n,ix){return Math.PI*2*7-(ix+.5)*Math.PI*2/n;}
 function draw(canvas,ids,rotation){
   const ctx=canvas.getContext('2d'),cx=400,cy=400,rad=382,step=Math.PI*2/ids.length;
   ctx.clearRect(0,0,800,800);
@@ -122,7 +171,7 @@ function draw(canvas,ids,rotation){
     ctx.beginPath();ctx.moveTo(cx,cy);ctx.arc(cx,cy,rad,start,end);ctx.closePath();ctx.fillStyle=colors[room.players.findIndex(p=>p.id===ids[i])%colors.length];ctx.fill();
     ctx.strokeStyle='#101522';ctx.lineWidth=7;ctx.stroke();
     ctx.save();ctx.translate(cx,cy);ctx.rotate(start+step/2);ctx.fillStyle='#18243a';ctx.font='bold 34px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
-    let label=name(ids[i]);while(ctx.measureText(label).width>rad*.72&&label.length>2){label=label.slice(0,-2)+'…';}
+    let label=name(ids[i]);while(ctx.measureText(label).width>rad*.72&&label.length>2){label=label.replace(/…$/,'').slice(0,-1)+'…';}
     ctx.fillText(label,rad*.61,0);ctx.restore();
   }
   ctx.beginPath();ctx.arc(cx,cy,64,0,Math.PI*2);ctx.fillStyle='#101522';ctx.fill();ctx.strokeStyle='#f1f5ff';ctx.lineWidth=7;ctx.stroke();ctx.fillStyle='#fff';ctx.font='bold 42px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('★',cx,cy);
