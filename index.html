@@ -24,7 +24,7 @@ tg?.ready();tg?.expand();
 const initData=tg?.initData||'';
 const API=window.ROULETTE_API||'';
 const view=document.getElementById('view'),errEl=document.getElementById('error');
-const colors=['#7ddcb1','#f5bd74','#f08da7','#90b9ff','#baabff'];
+const colors=['#7ddcb1','#f5bd74','#f08da7','#90b9ff','#baabff','#f4e38b'];
 let room=null,me=null,offset=0,busy=false,polling=false,displayKey='',audioCtx=null,sound=true,lastTick=-1,lastWinner='',frame=0,stopped=false,sessionCode='';
 try{sessionCode=localStorage.getItem('roulette-room')||'';sound=localStorage.getItem('roulette-sound')!=='off';}catch(e){}
 let spinClock=null;
@@ -36,7 +36,7 @@ function el(tag,cls,txt){const x=document.createElement(tag);if(cls)x.className=
 function put(p,...items){p.append(...items);return p;}
 function btn(text,fn,cls='',disabled=false){const b=el('button',cls,text);b.disabled=disabled;b.onclick=fn;return b;}
 function error(msg){errEl.textContent=msg||'';errEl.classList.toggle('hidden',!msg);}
-function tasksFor(n){return n===2?['Неучёт + метки','Слак + дашборд']:n===3?['Неучёт + Слак','Метки','Дашборд']:n===4?['Неучёт + Слак','Метки до 14:00','Метки после 14:00','Дашборд']:n===5?['Неучёт + Слак','Метки до 14:00','Метки после 14:00','Дашборд до 14:00','Дашборд после 14:00']:[];}
+function tasksFor(n){return n===2?['Неучёт + метки','Слак + дашборд']:n===3?['Неучёт + Слак','Метки','Дашборд']:n===4?['Неучёт + Слак','Метки до 14:00','Метки после 14:00','Дашборд']:n===5?['Неучёт + Слак','Метки до 14:00','Метки после 14:00','Дашборд до 14:00','Дашборд после 14:00']:n===6?['Неучёт','Слак','Метки до 14:00','Метки после 14:00','Дашборд до 14:00','Дашборд после 14:00']:[];}
 function name(id){return room?.players.find(p=>p.id===id)?.name||'Участник';}
 function panel(title){const p=el('section','panel');if(title)p.append(el('h2','',title));return p;}
 function now(){return Date.now()+offset;}
@@ -68,6 +68,10 @@ async function poll(){
 setInterval(poll,1800);document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
 const soundButton=document.getElementById('sound');
 let soundGraph=null,motion=null,lastClickTime=-10;
+const clips={},loadingClips={};let finishSource=null,finishedRoom='';
+function loadClip(key){if(loadingClips[key]||typeof fetch!=='function')return;loadingClips[key]=true;fetch('sounds/'+key+'.mp3').then(r=>{if(!r.ok)throw Error('audio');return r.arrayBuffer();}).then(b=>audioCtx.decodeAudioData(b)).then(b=>clips[key]=b).catch(()=>{loadingClips[key]=false;});}
+function playFinish(){if(!audioReady()||!clips.finish)return;try{const src=audioCtx.createBufferSource();src.buffer=clips.finish;src.connect(soundGraph.master);src.start();finishSource=src;src.onended=()=>{if(finishSource===src)finishSource=null;};}catch(_){}}
+
 function updateSound(){
   soundButton.textContent=sound?'🔊':'🔇';
   soundButton.setAttribute('aria-label',sound?'Звук включён':'Звук выключен');
@@ -92,7 +96,7 @@ function unlockSound(){
   if(!sound)return;
   try {
     audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();
-    initSoundGraph();
+    initSoundGraph();loadClip("spin");loadClip("finish");
     if(audioCtx.state!=='running')audioCtx.resume().catch(()=>{});
   }catch(_){}
 }
@@ -125,7 +129,7 @@ function noiseBurst(freq,duration,volume,pan=0,delay=0,q=.8){
 function fxClick(){impact(145,75,.10,.10,0);noiseBurst(2600,.025,.095,0);}
 function fxStart(){impact(190,55,.24,.14,0);noiseBurst(1100,.22,.11,.25,0,.7);}
 function fxTick(tick,u){
-  if(!audioReady())return;
+  if(!audioReady()||motion?.recorded)return;
   const t=audioCtx.currentTime;
   if(t-lastClickTime<.038)return;
   lastClickTime=t;
@@ -145,11 +149,13 @@ function fxMotion(key,u){
     const c=audioCtx,t=c.currentTime;
     if(!motion||motion.key!==key){
       stopMotion();
+      if(clips.spin){const src=c.createBufferSource(),gain=c.createGain();src.buffer=clips.spin;gain.gain.value=1;src.connect(gain);gain.connect(soundGraph.master);src.start(t,Math.min(clips.spin.duration-.01,u*6.5));motion={key,src,gain,recorded:true};return;}
       const src=c.createBufferSource(),filter=c.createBiquadFilter(),gain=c.createGain();
       src.buffer=soundGraph.noise;src.loop=true;filter.type='bandpass';filter.Q.value=.75;gain.gain.value=.001;
       src.connect(filter);filter.connect(gain);connectFX(gain,0);src.start(t);
       motion={key,src,filter,gain};
     }
+    if(motion.recorded)return;
     const speed=Math.pow(1-u,2);
     motion.filter.frequency.setTargetAtTime(190+1050*speed,t,.065);
     motion.gain.gain.setTargetAtTime(.004+.13*speed,t,.055);
@@ -186,7 +192,7 @@ function render(){
   }
   if(!room.group&&phase==='lobby'){const top=el('section','panel'),left=el('div');put(left,el('small','','Код комнаты'),el('div','code',room.code));put(top,put(el('div','row'),left,btn('Копировать',()=>copy(room.code),'ghost')));view.append(top);}
   if(phase==='lobby'){
-    const p=panel('Участники · '+room.players.length+'/5');
+    const p=panel('Участники · '+room.players.length+'/6');
     room.players.forEach((u,i)=>{const a=el('span','avatar',u.name.slice(0,1).toUpperCase());a.style.background=colors[i]+'44';put(p,put(el('div','member'),a,el('strong','',u.name),el('small','',u.id===me?'Вы':'')));});view.append(p);
     const t=panel('Задания на смену');
     const tasks=tasksFor(room.players.length);
@@ -241,7 +247,7 @@ function render(){
         if(elapsed<0)status.textContent='Старт через '+Math.ceil(-elapsed/1000)+'…';
         else if(u<1){
           status.textContent='Вращает: '+name(r.spinnerId);const tick=Math.floor(angle/(Math.PI*2/n));
-          if(audioReady()&&!clock.soundStarted){clock.soundStarted=true;fxStart();}fxMotion(endKey,u);if(clock.lastTick!==tick){clock.lastTick=tick;fxTick(tick,u);}
+          if(audioReady()&&!clock.soundStarted){clock.soundStarted=true;if(!clips.spin)fxStart();}fxMotion(endKey,u);if(clock.lastTick!==tick){clock.lastTick=tick;fxTick(tick,u);}
         }else{
           status.textContent=name(r.winnerId);
           if(lastWinner!==endKey){lastWinner=endKey;confetti();tg?.HapticFeedback?.notificationOccurred('success');fxWinner();}
@@ -254,7 +260,7 @@ function render(){
       }animate();
     }
   }else if(phase==='done'){
-    view.append(panel('Задания распределены!'));
+    view.append(panel('Задания распределены!'));if(finishedRoom!==room.code&&audioReady()&&clips.finish){finishedRoom=room.code;playFinish();}
   }
   if(room.assignments.length){
     const results=panel(phase==='done'?'':'Распределение');
